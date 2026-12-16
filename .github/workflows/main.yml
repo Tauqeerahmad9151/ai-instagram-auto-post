@@ -2,6 +2,11 @@ name: AI Instagram Auto Post
 
 on:
   workflow_dispatch:
+    inputs:
+      post_dir:
+        description: "Ready-made post folder (e.g. posts/robot-fact). Leave empty for an AI-generated post."
+        required: false
+        default: ""
   schedule:
     - cron: "30 12 * * *"
 
@@ -25,4 +30,5 @@ jobs:
         env:
           IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
           POLLINATIONS_API_KEY: ${{ secrets.POLLINATIONS_API_KEY }}
+          POST_DIR: ${{ github.event.inputs.post_dir }}
         run: python post.py
