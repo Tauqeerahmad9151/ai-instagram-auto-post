@@ -227,75 +227,96 @@ else:
 # UPLOAD IMAGE
 # =========================
 
-# A ready-made post is already in this public repo, so GitHub can serve it
-# to Instagram directly. Pinned to the exact commit being run.
+# Instagram needs a public image URL. This repo is public, so GitHub serves
+# the image: a ready-made post is already in the repo, and an AI image is
+# saved to the IMAGES_BRANCH branch (keeps main clean).
+GITHUB_API = "https://api.github.com"
+IMAGES_BRANCH = "ig-images"
+
+
+def raw_url(repo, ref, path):
+    return f"https://raw.githubusercontent.com/{repo}/{ref}/{path}"
+
+
+def upload_to_github(file_path, repo, token, base_sha):
+    """Save the image on IMAGES_BRANCH and return its raw URL."""
+    import base64
+
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "Accept": "application/vnd.github+json",
+    }
+
+    branch_url = f"{GITHUB_API}/repos/{repo}/git/ref/heads/{IMAGES_BRANCH}"
+    branch_response = requests.get(branch_url, headers=headers, timeout=60)
+
+    if branch_response.status_code == 404:
+        print("Creating branch:", IMAGES_BRANCH)
+        create_response = requests.post(
+            f"{GITHUB_API}/repos/{repo}/git/refs",
+            headers=headers,
+            json={"ref": f"refs/heads/{IMAGES_BRANCH}", "sha": base_sha},
+            timeout=60
+        )
+        if not create_response.ok:
+            print("BRANCH CREATION FAILED")
+            print(create_response.text[:2000])
+            raise SystemExit
+    elif not branch_response.ok:
+        print("BRANCH CHECK FAILED")
+        print(branch_response.text[:2000])
+        raise SystemExit
+
+    path = "images/" + time.strftime("%Y-%m-%d_%H%M%S", time.gmtime()) + ".jpg"
+
+    with open(file_path, "rb") as f:
+        content = base64.b64encode(f.read()).decode()
+
+    put_response = requests.put(
+        f"{GITHUB_API}/repos/{repo}/contents/{path}",
+        headers=headers,
+        json={
+            "message": f"Add Instagram image {path}",
+            "content": content,
+            "branch": IMAGES_BRANCH,
+        },
+        timeout=120
+    )
+
+    print("Upload status:", put_response.status_code)
+
+    if not put_response.ok:
+        print("IMAGE UPLOAD FAILED")
+        print(put_response.text[:2000])
+        raise SystemExit
+
+    commit_sha = put_response.json()["commit"]["sha"]
+    return raw_url(repo, commit_sha, path)
+
+
 repo = os.getenv("GITHUB_REPOSITORY")
 sha = os.getenv("GITHUB_SHA")
+github_token = os.getenv("GITHUB_TOKEN")
 
-if POST_DIR and repo and sha:
+if not (repo and sha):
+    print("ERROR: GITHUB_REPOSITORY / GITHUB_SHA missing (run in GitHub Actions)")
+    raise SystemExit
 
-    public_image_url = (
-        f"https://raw.githubusercontent.com/{repo}/{sha}/"
-        f"{POST_DIR.strip('/')}/post.jpg"
-    )
+print()
 
-    print()
-    print("PUBLIC IMAGE URL (GitHub):")
-    print(public_image_url)
-
+if POST_DIR:
+    print("Using image already in the repo...")
+    public_image_url = raw_url(repo, sha, POST_DIR.strip("/") + "/post.jpg")
 else:
-
-    print()
-    print("Uploading image...")
-
-
-    with open("generated.jpg", "rb") as image_file:
-
-        upload_response = requests.post(
-            "https://catbox.moe/user/api.php",
-
-            data={
-                "reqtype": "fileupload"
-            },
-
-            files={
-                "fileToUpload": (
-                    "generated.jpg",
-                    image_file,
-                    "image/jpeg"
-                )
-            },
-
-            timeout=120
-        )
-
-
-    print(
-        "Upload status:",
-        upload_response.status_code
-    )
-
-
-    if upload_response.status_code != 200:
-
-        print("IMAGE UPLOAD FAILED")
-        print(upload_response.text)
+    if not github_token:
+        print("ERROR: GITHUB_TOKEN missing")
         raise SystemExit
+    print("Uploading image to GitHub...")
+    public_image_url = upload_to_github("generated.jpg", repo, github_token, sha)
 
-
-    public_image_url = upload_response.text.strip()
-
-
-    if not public_image_url.startswith("http"):
-
-        print("Invalid image URL:")
-        print(public_image_url)
-        raise SystemExit
-
-
-    print()
-    print("PUBLIC IMAGE URL:")
-    print(public_image_url)
+print()
+print("PUBLIC IMAGE URL:")
+print(public_image_url)
 
 
 # =========================
