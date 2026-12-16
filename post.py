@@ -10,6 +10,10 @@ IG_ID = "17841403495401351"
 IG_TOKEN = os.getenv("IG_ACCESS_TOKEN")
 POLLINATIONS_KEY = os.getenv("POLLINATIONS_API_KEY")
 
+# Optional: folder with a ready-made post (post.jpg + caption.txt).
+# When set, AI generation is skipped and this post is published.
+POST_DIR = os.getenv("POST_DIR", "").strip()
+
 API_VERSION = "v23.0"
 
 
@@ -33,207 +37,265 @@ if not IG_TOKEN:
     print("ERROR: IG_ACCESS_TOKEN missing")
     raise SystemExit
 
-if not POLLINATIONS_KEY:
+if not POLLINATIONS_KEY and not POST_DIR:
     print("ERROR: POLLINATIONS_API_KEY missing")
     raise SystemExit
 
 
-# =========================
-# TOPIC
-# =========================
+def generate_post():
+    """Generate an AI image (saved as generated.jpg) and return its caption."""
 
-topic = random.choice(TOPICS)
+    # =========================
+    # TOPIC
+    # =========================
 
-print()
-print("==============================")
-print("AUTOMATIC INSTAGRAM POST")
-print("==============================")
-print("Topic:", topic)
+    topic = random.choice(TOPICS)
 
-
-# =========================
-# AI IMAGE
-# =========================
-
-prompt = f"""
-Create a photorealistic cinematic Instagram image about:
-
-{topic}
-
-Vertical 4:5 composition.
-Highly detailed.
-Modern cinematic lighting.
-Eye-catching social media image.
-No text.
-No watermark.
-No logo.
-"""
-
-print()
-print("Generating AI image...")
+    print()
+    print("==============================")
+    print("AUTOMATIC INSTAGRAM POST")
+    print("==============================")
+    print("Topic:", topic)
 
 
-image_url = (
-    "https://gen.pollinations.ai/image/"
-    + quote(prompt, safe="")
-    + "?model=flux&width=1080&height=1350&nologo=true"
-)
+    # =========================
+    # AI IMAGE
+    # =========================
+
+    prompt = f"""
+    Create a photorealistic cinematic Instagram image about:
+
+    {topic}
+
+    Vertical 4:5 composition.
+    Highly detailed.
+    Modern cinematic lighting.
+    Eye-catching social media image.
+    No text.
+    No watermark.
+    No logo.
+    """
+
+    print()
+    print("Generating AI image...")
 
 
-image_response = requests.get(
-    image_url,
-    headers={
-        "Authorization": f"Bearer {POLLINATIONS_KEY}"
-    },
-    timeout=180
-)
+    image_url = (
+        "https://gen.pollinations.ai/image/"
+        + quote(prompt, safe="")
+        + "?model=flux&width=1080&height=1350&nologo=true"
+    )
 
 
-print("Image status:", image_response.status_code)
+    image_response = requests.get(
+        image_url,
+        headers={
+            "Authorization": f"Bearer {POLLINATIONS_KEY}"
+        },
+        timeout=180
+    )
 
 
-content_type = image_response.headers.get(
-    "Content-Type",
-    ""
-)
-
-print("Image type:", content_type)
+    print("Image status:", image_response.status_code)
 
 
-if image_response.status_code != 200:
-    print("IMAGE GENERATION FAILED")
-    print(image_response.text[:2000])
-    raise SystemExit
+    content_type = image_response.headers.get(
+        "Content-Type",
+        ""
+    )
+
+    print("Image type:", content_type)
 
 
-if not content_type.startswith("image/"):
-    print("Generated response is not an image.")
-    raise SystemExit
+    if image_response.status_code != 200:
+        print("IMAGE GENERATION FAILED")
+        print(image_response.text[:2000])
+        raise SystemExit
 
 
-with open("generated.jpg", "wb") as f:
-    f.write(image_response.content)
+    if not content_type.startswith("image/"):
+        print("Generated response is not an image.")
+        raise SystemExit
 
 
-print("AI image saved: generated.jpg")
+    with open("generated.jpg", "wb") as f:
+        f.write(image_response.content)
 
 
-# =========================
-# AI CAPTION
-# =========================
-
-print()
-print("Generating caption...")
+    print("AI image saved: generated.jpg")
 
 
-caption_prompt = f"""
-Create a short engaging Instagram caption about:
+    # =========================
+    # AI CAPTION
+    # =========================
 
-{topic}
-
-Use Hindi/Hinglish.
-Make it interesting and viral.
-Use a few emojis.
-Add exactly 5 relevant hashtags.
-No markdown.
-"""
+    print()
+    print("Generating caption...")
 
 
-caption_response = requests.post(
-    "https://gen.pollinations.ai/v1/chat/completions",
-    headers={
-        "Authorization": f"Bearer {POLLINATIONS_KEY}",
-        "Content-Type": "application/json"
-    },
-    json={
-        "model": "openai",
-        "messages": [
-            {
-                "role": "user",
-                "content": caption_prompt
-            }
-        ]
-    },
-    timeout=120
-)
+    caption_prompt = f"""
+    Create a short engaging Instagram caption about:
+
+    {topic}
+
+    Use Hindi/Hinglish.
+    Make it interesting and viral.
+    Use a few emojis.
+    Add exactly 5 relevant hashtags.
+    No markdown.
+    """
 
 
-print("Caption status:", caption_response.status_code)
+    caption_response = requests.post(
+        "https://gen.pollinations.ai/v1/chat/completions",
+        headers={
+            "Authorization": f"Bearer {POLLINATIONS_KEY}",
+            "Content-Type": "application/json"
+        },
+        json={
+            "model": "openai",
+            "messages": [
+                {
+                    "role": "user",
+                    "content": caption_prompt
+                }
+            ]
+        },
+        timeout=120
+    )
 
 
-if caption_response.status_code != 200:
-    print("CAPTION ERROR")
-    print(caption_response.text[:2000])
-    raise SystemExit
+    print("Caption status:", caption_response.status_code)
 
 
-caption = (
-    caption_response
-    .json()["choices"][0]["message"]["content"]
-    .strip()
-)
+    if caption_response.status_code != 200:
+        print("CAPTION ERROR")
+        print(caption_response.text[:2000])
+        raise SystemExit
 
 
-print()
-print("CAPTION:")
-print(caption)
+    caption = (
+        caption_response
+        .json()["choices"][0]["message"]["content"]
+        .strip()
+    )
+
+
+    print()
+    print("CAPTION:")
+    print(caption)
+
+    return caption
+
+
+def load_local_post(post_dir):
+    """Use a ready-made post: copy its image to generated.jpg, return caption."""
+    import shutil
+
+    image_path = os.path.join(post_dir, "post.jpg")
+    caption_path = os.path.join(post_dir, "caption.txt")
+
+    for path in (image_path, caption_path):
+        if not os.path.isfile(path):
+            print("ERROR: file not found:", path)
+            raise SystemExit(1)
+
+    shutil.copyfile(image_path, "generated.jpg")
+
+    with open(caption_path, encoding="utf-8") as f:
+        caption = f.read().strip()
+
+    print()
+    print("==============================")
+    print("PUBLISHING READY-MADE POST")
+    print("==============================")
+    print("Folder:", post_dir)
+    print()
+    print("CAPTION:")
+    print(caption)
+
+    return caption
+
+
+if POST_DIR:
+    caption = load_local_post(POST_DIR)
+else:
+    caption = generate_post()
 
 
 # =========================
 # UPLOAD IMAGE
 # =========================
 
-print()
-print("Uploading image...")
+# A ready-made post is already in this public repo, so GitHub can serve it
+# to Instagram directly. Pinned to the exact commit being run.
+repo = os.getenv("GITHUB_REPOSITORY")
+sha = os.getenv("GITHUB_SHA")
+
+if POST_DIR and repo and sha:
+
+    public_image_url = (
+        f"https://raw.githubusercontent.com/{repo}/{sha}/"
+        f"{POST_DIR.strip('/')}/post.jpg"
+    )
+
+    print()
+    print("PUBLIC IMAGE URL (GitHub):")
+    print(public_image_url)
+
+else:
+
+    print()
+    print("Uploading image...")
 
 
-with open("generated.jpg", "rb") as image_file:
+    with open("generated.jpg", "rb") as image_file:
 
-    upload_response = requests.post(
-        "https://catbox.moe/user/api.php",
+        upload_response = requests.post(
+            "https://catbox.moe/user/api.php",
 
-        data={
-            "reqtype": "fileupload"
-        },
+            data={
+                "reqtype": "fileupload"
+            },
 
-        files={
-            "fileToUpload": (
-                "generated.jpg",
-                image_file,
-                "image/jpeg"
-            )
-        },
+            files={
+                "fileToUpload": (
+                    "generated.jpg",
+                    image_file,
+                    "image/jpeg"
+                )
+            },
 
-        timeout=120
+            timeout=120
+        )
+
+
+    print(
+        "Upload status:",
+        upload_response.status_code
     )
 
 
-print(
-    "Upload status:",
-    upload_response.status_code
-)
+    if upload_response.status_code != 200:
+
+        print("IMAGE UPLOAD FAILED")
+        print(upload_response.text)
+        raise SystemExit
 
 
-if upload_response.status_code != 200:
-
-    print("IMAGE UPLOAD FAILED")
-    print(upload_response.text)
-    raise SystemExit
+    public_image_url = upload_response.text.strip()
 
 
-public_image_url = upload_response.text.strip()
+    if not public_image_url.startswith("http"):
+
+        print("Invalid image URL:")
+        print(public_image_url)
+        raise SystemExit
 
 
-if not public_image_url.startswith("http"):
-
-    print("Invalid image URL:")
+    print()
+    print("PUBLIC IMAGE URL:")
     print(public_image_url)
-    raise SystemExit
-
-
-print()
-print("PUBLIC IMAGE URL:")
-print(public_image_url)
 
 
 # =========================
