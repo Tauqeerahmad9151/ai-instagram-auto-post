@@ -227,57 +227,75 @@ else:
 # UPLOAD IMAGE
 # =========================
 
-print()
-print("Uploading image...")
+# A ready-made post is already in this public repo, so GitHub can serve it
+# to Instagram directly. Pinned to the exact commit being run.
+repo = os.getenv("GITHUB_REPOSITORY")
+sha = os.getenv("GITHUB_SHA")
+
+if POST_DIR and repo and sha:
+
+    public_image_url = (
+        f"https://raw.githubusercontent.com/{repo}/{sha}/"
+        f"{POST_DIR.strip('/')}/post.jpg"
+    )
+
+    print()
+    print("PUBLIC IMAGE URL (GitHub):")
+    print(public_image_url)
+
+else:
+
+    print()
+    print("Uploading image...")
 
 
-with open("generated.jpg", "rb") as image_file:
+    with open("generated.jpg", "rb") as image_file:
 
-    upload_response = requests.post(
-        "https://catbox.moe/user/api.php",
+        upload_response = requests.post(
+            "https://catbox.moe/user/api.php",
 
-        data={
-            "reqtype": "fileupload"
-        },
+            data={
+                "reqtype": "fileupload"
+            },
 
-        files={
-            "fileToUpload": (
-                "generated.jpg",
-                image_file,
-                "image/jpeg"
-            )
-        },
+            files={
+                "fileToUpload": (
+                    "generated.jpg",
+                    image_file,
+                    "image/jpeg"
+                )
+            },
 
-        timeout=120
+            timeout=120
+        )
+
+
+    print(
+        "Upload status:",
+        upload_response.status_code
     )
 
 
-print(
-    "Upload status:",
-    upload_response.status_code
-)
+    if upload_response.status_code != 200:
+
+        print("IMAGE UPLOAD FAILED")
+        print(upload_response.text)
+        raise SystemExit
 
 
-if upload_response.status_code != 200:
-
-    print("IMAGE UPLOAD FAILED")
-    print(upload_response.text)
-    raise SystemExit
+    public_image_url = upload_response.text.strip()
 
 
-public_image_url = upload_response.text.strip()
+    if not public_image_url.startswith("http"):
+
+        print("Invalid image URL:")
+        print(public_image_url)
+        raise SystemExit
 
 
-if not public_image_url.startswith("http"):
-
-    print("Invalid image URL:")
+    print()
+    print("PUBLIC IMAGE URL:")
     print(public_image_url)
-    raise SystemExit
-
-
-print()
-print("PUBLIC IMAGE URL:")
-print(public_image_url)
 
 
 # =========================
